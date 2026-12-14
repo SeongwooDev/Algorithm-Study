@@ -1,4 +1,4 @@
-"""버블 정렬과 첫 원소를 피벗으로 삼는 퀵 정렬의 수행 시간을 비교한다."""
+"""버블 정렬, 퀵 정렬, 합병 정렬의 수행 시간과 연산 횟수를 비교한다."""
 
 import argparse
 from dataclasses import dataclass
@@ -13,10 +13,11 @@ REPEATS = 3
 
 @dataclass
 class Counts:
-    """원소 값의 비교와 서로 다른 인덱스 사이의 교환을 센다."""
+    """원소 값의 비교, 인덱스 사이의 교환, 배열 쓰기를 센다."""
 
     comparisons: int = 0
     swaps: int = 0
+    writes: int = 0
 
 
 def bubble_sort(values: list[int], counts: Counts | None = None) -> None:
@@ -29,6 +30,7 @@ def bubble_sort(values: list[int], counts: Counts | None = None) -> None:
                 values[i], values[i + 1] = values[i + 1], values[i]
                 if counts is not None:
                     counts.swaps += 1
+                    counts.writes += 2
 
 
 def _partition(
@@ -55,6 +57,7 @@ def _partition(
         values[low], values[high] = values[high], values[low]
         if counts is not None:
             counts.swaps += 1
+            counts.writes += 2
         # 피벗과 같은 값끼리 교환해도 두 탐색 위치가 전진한다.
         low += 1
         high -= 1
@@ -63,6 +66,7 @@ def _partition(
         values[left], values[high] = values[high], values[left]
         if counts is not None:
             counts.swaps += 1
+            counts.writes += 2
     return high
 
 
@@ -83,15 +87,62 @@ def quick_sort(values: list[int], counts: Counts | None = None) -> None:
     sort_range(0, len(values) - 1)
 
 
+def merge_sort(values: list[int], counts: Counts | None = None) -> None:
+    """정렬한 두 구간을 보조 배열에 합쳐 안정 정렬한다."""
+    buffer = [0] * len(values)
+
+    def sort_range(left: int, right: int) -> None:
+        if right - left < 2:
+            return
+
+        middle = (left + right) // 2
+        sort_range(left, middle)
+        sort_range(middle, right)
+
+        first, second, destination = left, middle, left
+        while first < middle and second < right:
+            if counts is not None:
+                counts.comparisons += 1
+            # 두 값이 같으면 왼쪽 값을 먼저 써서 기존 순서를 유지한다.
+            if values[second] < values[first]:
+                buffer[destination] = values[second]
+                second += 1
+            else:
+                buffer[destination] = values[first]
+                first += 1
+            destination += 1
+
+        while first < middle:
+            buffer[destination] = values[first]
+            first += 1
+            destination += 1
+        while second < right:
+            buffer[destination] = values[second]
+            second += 1
+            destination += 1
+
+        for index in range(left, right):
+            values[index] = buffer[index]
+        if counts is not None:
+            counts.writes += 2 * (right - left)
+
+    sort_range(0, len(values))
+
+
 def benchmark(sizes: list[int], repeats: int) -> None:
     """같은 입력의 복사본을 사용해 시간과 연산 횟수를 따로 측정한다."""
     rng = Random(SEED)
-    print(f"{'입력':<8} {'N':>6} {'알고리즘':<8} {'평균 ms':>10} {'비교':>12} {'교환':>12}")
+    algorithms = (("버블", bubble_sort), ("퀵", quick_sort), ("합병", merge_sort))
+    print(
+        f"{'입력':<8} {'N':>6} {'알고리즘':<8} {'평균 ms':>10}"
+        f" {'비교':>12} {'교환':>12} {'쓰기':>12}"
+    )
     for ordered in (False, True):
+        pattern = "정렬됨" if ordered else "랜덤"
         for n in sizes:
             original = list(range(n)) if ordered else [rng.randint(0, 3 * n) for _ in range(n)]
             expected = sorted(original)
-            for sort in (bubble_sort, quick_sort):
+            for algorithm, sort in algorithms:
                 elapsed = 0.0
                 for _ in range(repeats):
                     values = original.copy()
@@ -107,12 +158,10 @@ def benchmark(sizes: list[int], repeats: int) -> None:
                 if values != expected:
                     raise AssertionError(f"{sort.__name__}: 계수 실행 결과 불일치")
 
-                pattern = "정렬됨" if ordered else "랜덤"
-                algorithm = "버블" if sort is bubble_sort else "퀵"
                 average_ms = elapsed * 1000 / repeats
                 print(
                     f"{pattern:<8} {n:>6} {algorithm:<8} {average_ms:>10.3f}"
-                    f" {counts.comparisons:>12,} {counts.swaps:>12,}"
+                    f" {counts.comparisons:>12,} {counts.swaps:>12,} {counts.writes:>12,}"
                 )
 
 
